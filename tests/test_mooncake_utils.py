@@ -395,3 +395,24 @@ class TestClear:
         with caplog.at_level(logging.ERROR):
             client.clear(["k0"])
         assert "remove failed" not in caplog.text
+
+
+class TestGet:
+    def test_object_not_found_is_typed_and_not_retried(self):
+        from transfer_queue.exceptions import TransferQueueObjectNotFoundError
+
+        client = _make_clear_client(use_gdr=False)
+        client._store.batch_get_into.return_value = [-704, 0]
+
+        with pytest.raises(TransferQueueObjectNotFoundError, match=r"missing"):
+            client._batch_get_into_with_retry(
+                ["missing", "present"],
+                [1000, 2000],
+                [16, 16],
+            )
+
+        client._store.batch_get_into.assert_called_once_with(
+            ["missing", "present"],
+            [1000, 2000],
+            [16, 16],
+        )

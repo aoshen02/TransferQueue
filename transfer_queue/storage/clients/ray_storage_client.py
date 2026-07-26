@@ -19,6 +19,7 @@ from typing import Any
 import ray
 import torch
 
+from transfer_queue.exceptions import TransferQueueObjectNotFoundError
 from transfer_queue.storage.clients.base import StorageClientFactory, StorageKVClient
 
 
@@ -101,6 +102,9 @@ class RayStorageClient(StorageKVClient):
             raise ValueError(f"keys must be a list, but got {type(keys)}")
 
         obj_refs = ray.get(self.storage_actor.get_obj_ref.remote(keys))
+        missing_keys = [key for key, obj_ref in zip(keys, obj_refs, strict=True) if obj_ref is None]
+        if missing_keys:
+            raise TransferQueueObjectNotFoundError(f"RayStore objects were not found: {missing_keys}")
         try:
             values = ray.get(obj_refs)
         except Exception as e:

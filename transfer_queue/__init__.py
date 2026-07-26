@@ -17,6 +17,11 @@ import os
 
 from .client import TransferQueueClient
 from .dataloader import StreamingDataLoader, StreamingDataset
+from .exceptions import (
+    TransferQueueConnectionError,
+    TransferQueueObjectNotFoundError,
+    TransferQueueObjectNotReadyError,
+)
 from .interface import (
     async_kv_batch_get,
     async_kv_batch_get_by_meta,
@@ -25,6 +30,7 @@ from .interface import (
     async_kv_list,
     async_kv_put,
     close,
+    connect,
     get_client,
     get_metrics_endpoint,
     init,
@@ -48,6 +54,7 @@ __all__ = (
     [
         # High-Level KV Interface
         "init",
+        "connect",
         "close",
         "get_metrics_endpoint",
         "kv_put",
@@ -63,6 +70,9 @@ __all__ = (
         "async_kv_list",
         "async_kv_clear",
         "KVBatchMeta",
+        "TransferQueueConnectionError",
+        "TransferQueueObjectNotFoundError",
+        "TransferQueueObjectNotReadyError",
     ]
     + [
         # Checkpoint Interface
