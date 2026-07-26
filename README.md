@@ -121,7 +121,12 @@ tq.connect()
 
 `tq.connect()` fails if the controller does not exist. This avoids silently
 starting the default backend when an externally managed TransferQueue service
-is unavailable.
+is unavailable. It still initializes the calling process's storage client
+from the configuration published by the existing controller.
+
+Call `tq.disconnect()` in attached processes to release only their local
+client. Reserve `tq.close()` for the process that owns the controller and
+shared storage deployment.
 
 #### Key-Value based API
 

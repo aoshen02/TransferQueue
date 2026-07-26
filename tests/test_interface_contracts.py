@@ -90,6 +90,25 @@ def test_connect_times_out_if_controller_is_not_configured(monkeypatch):
         interface.connect(timeout=0)
 
 
+def test_disconnect_closes_only_process_local_client(monkeypatch):
+    client = MagicMock()
+    controller = object()
+    storage = object()
+    interface._TQ_CLIENT = client
+    interface._TQ_CONTROLLER = controller
+    interface._TQ_STORAGE = storage
+    kill = MagicMock()
+    monkeypatch.setattr(interface.ray, "kill", kill)
+
+    interface.disconnect()
+
+    client.close.assert_called_once_with()
+    assert interface._TQ_CLIENT is None
+    assert interface._TQ_CONTROLLER is controller
+    assert interface._TQ_STORAGE is storage
+    kill.assert_not_called()
+
+
 @pytest.mark.parametrize("use_async", [False, True], ids=["sync", "async"])
 def test_kv_get_raises_typed_not_found(monkeypatch, use_async):
     client = MagicMock()

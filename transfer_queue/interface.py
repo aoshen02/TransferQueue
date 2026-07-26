@@ -227,8 +227,11 @@ def init(conf: DictConfig | None = None) -> DictConfig | None:
 def connect(timeout: float = 30.0) -> TransferQueueClient:
     """Attach to an existing TransferQueue controller.
 
-    Unlike :func:`init`, this function never creates a controller or storage
-    backend. The caller must initialize Ray before connecting.
+    Unlike :func:`init`, this function never creates a controller or
+    bootstraps a shared storage service. It does initialize this process's
+    TransferQueue client and backend-specific storage client from the
+    controller's published configuration. The caller must initialize Ray
+    before connecting.
 
     Args:
         timeout: Maximum seconds to wait for the controller configuration.
@@ -265,6 +268,18 @@ def connect(timeout: float = 30.0) -> TransferQueueClient:
         if time.monotonic() >= deadline:
             raise TransferQueueConnectionError("Timed out waiting for TransferQueueController configuration")
         time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+
+
+def disconnect() -> None:
+    """Close only this process's TransferQueue client.
+
+    The controller and shared storage service remain available to other
+    processes. Use :func:`close` only in the process that owns the deployment.
+    """
+    global _TQ_CLIENT
+    if _TQ_CLIENT is not None:
+        _TQ_CLIENT.close()
+        _TQ_CLIENT = None
 
 
 def close():

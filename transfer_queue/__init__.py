@@ -31,6 +31,7 @@ from .interface import (
     async_kv_put,
     close,
     connect,
+    disconnect,
     get_client,
     get_metrics_endpoint,
     init,
@@ -55,6 +56,7 @@ __all__ = (
         # High-Level KV Interface
         "init",
         "connect",
+        "disconnect",
         "close",
         "get_metrics_endpoint",
         "kv_put",
