@@ -105,6 +105,29 @@ This data structure design is motivated by the computational characteristics of 
 | Low |  **TransferQueueClient** | Metadata-based | ✓ | ✓                | ✓ | ✓ | 
 
 
+#### Attaching to an Existing Deployment
+
+Use `tq.init(config)` in the process that owns the TransferQueue deployment.
+Client processes that must not create a controller or storage backend can use
+`tq.connect()` after joining the Ray cluster:
+
+```python
+import ray
+import transfer_queue as tq
+
+ray.init(address="auto", namespace="transfer_queue")
+tq.connect()
+```
+
+`tq.connect()` fails if the controller does not exist. This avoids silently
+starting the default backend when an externally managed TransferQueue service
+is unavailable. It still initializes the calling process's storage client
+from the configuration published by the existing controller.
+
+Call `tq.disconnect()` in attached processes to release only their local
+client. Reserve `tq.close()` for the process that owns the controller and
+shared storage deployment.
+
 #### Key-Value based API
 
 To simplify the usage of TransferQueue, we provide a Redis-style high-level API that exposes most of its advanced features ([PR#28](https://github.com/Ascend/TransferQueue/pull/28)).
@@ -124,6 +147,9 @@ To simplify the usage of TransferQueue, we provide a Redis-style high-level API 
 - **Partition Isolation**: Logical separation of storage namespaces.
 - **Metadata Tags**: Lightweight metadata for status tracking.
 - **Pluggable Backends**: Supports multiple backends.
+- **Typed Read States**: `TransferQueueObjectNotFoundError` distinguishes a
+  missing metadata or backend object from `TransferQueueObjectNotReadyError`,
+  which means the selected fields have not finished production.
 
 Refer to [tutorials/basic.ipynb](https://github.com/Ascend/TransferQueue/blob/main/tutorial/basic.ipynb) and [tutorials/02_kv_interface.py](https://github.com/Ascend/TransferQueue/blob/main/tutorial/02_kv_interface.py) for detailed usage examples.
 

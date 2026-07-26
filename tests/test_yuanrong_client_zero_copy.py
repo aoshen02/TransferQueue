@@ -85,3 +85,11 @@ class TestYuanrongKVClientZCopy:
 
         assert torch.allclose(results[0], torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32))
         assert results[1] == "hello yuanrong"
+
+    def test_missing_buffer_raises_typed_not_found(self, storage_client):
+        from transfer_queue.exceptions import TransferQueueObjectNotFoundError
+
+        storage_client._ds_client.get_buffers.return_value = [None]
+
+        with pytest.raises(TransferQueueObjectNotFoundError, match="missing_key"):
+            storage_client.mget_zero_copy(["missing_key"])

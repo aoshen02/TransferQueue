@@ -20,6 +20,7 @@ from typing import Any, Callable, Optional
 import torch
 from torch import Tensor
 
+from transfer_queue.exceptions import TransferQueueObjectNotFoundError
 from transfer_queue.storage.clients.base import StorageClientFactory, StorageKVClient
 from transfer_queue.utils.logging_utils import get_logger
 from transfer_queue.utils.serial_utils import batch_decode_from, batch_encode_into
@@ -291,11 +292,9 @@ class GeneralKVClientAdapter(StorageStrategy):
         """
         buffers = self._ds_client.get_buffers(keys)
         valid_indexes = [i for i, buf in enumerate(buffers) if buf is not None]
-        if valid_indexes and len(valid_indexes) < len(keys):
-            logger.warning(
-                f"{len(keys) - len(valid_indexes)} requested keys were not found in openYuanrong-datasystem storage. "
-                f"Returned results will contain None for these keys."
-            )
+        if len(valid_indexes) < len(keys):
+            missing_keys = [key for key, buf in zip(keys, buffers, strict=True) if buf is None]
+            raise TransferQueueObjectNotFoundError(f"openYuanrong-datasystem objects were not found: {missing_keys}")
         valid_bufs = [buffers[i] for i in valid_indexes]
         decoded_objs = batch_decode_from(valid_bufs)
         results = [None] * len(keys)

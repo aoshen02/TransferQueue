@@ -20,6 +20,7 @@ from typing import Any, cast
 import torch
 from torch import Tensor
 
+from transfer_queue.exceptions import TransferQueueObjectNotFoundError
 from transfer_queue.storage.clients.base import StorageClientFactory, StorageKVClient
 from transfer_queue.utils import serial_utils
 from transfer_queue.utils.logging_utils import get_logger
@@ -615,6 +616,10 @@ class MooncakeStoreClient(StorageKVClient):
         if len(ret_codes) != len(batch_keys):
             raise RuntimeError(f"batch_get_into returned {len(ret_codes)} results, expected {len(batch_keys)}")
 
+        missing_keys = [batch_keys[i] for i, ret in enumerate(ret_codes) if ret == -704]
+        if missing_keys:
+            raise TransferQueueObjectNotFoundError(f"Mooncake objects were not found: {missing_keys}")
+
         failed_indices = [i for i, ret in enumerate(ret_codes) if ret < 0]
         if not failed_indices:
             return
@@ -634,6 +639,10 @@ class MooncakeStoreClient(StorageKVClient):
             retry_nbytes = [batch_nbytes[i] for i in current_failed_indices]
 
             retry_codes = self._store.batch_get_into(current_failed_keys, retry_ptrs, retry_nbytes)
+
+            missing_keys = [current_failed_keys[i] for i, ret in enumerate(retry_codes) if ret == -704]
+            if missing_keys:
+                raise TransferQueueObjectNotFoundError(f"Mooncake objects were not found: {missing_keys}")
 
             next_failed_indices = []
             next_failed_keys = []

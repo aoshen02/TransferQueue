@@ -30,6 +30,11 @@ from tensordict.tensorclass import NonTensorStack
 
 from transfer_queue.client import TransferQueueClient
 from transfer_queue.controller import TransferQueueController
+from transfer_queue.exceptions import (
+    TransferQueueConnectionError,
+    TransferQueueObjectNotFoundError,
+    TransferQueueObjectNotReadyError,
+)
 from transfer_queue.metadata import KVBatchMeta
 from transfer_queue.sampler import *  # noqa: F401
 from transfer_queue.sampler import BaseSampler
@@ -217,6 +222,64 @@ def init(conf: DictConfig | None = None) -> DictConfig | None:
 
     _maybe_create_tq_client(final_conf)
     return final_conf
+
+
+def connect(timeout: float = 30.0) -> TransferQueueClient:
+    """Attach to an existing TransferQueue controller.
+
+    Unlike :func:`init`, this function never creates a controller or
+    bootstraps a shared storage service. It does initialize this process's
+    TransferQueue client and backend-specific storage client from the
+    controller's published configuration. The caller must initialize Ray
+    before connecting.
+
+    Args:
+        timeout: Maximum seconds to wait for the controller configuration.
+
+    Returns:
+        The process-global client connected to the existing controller.
+
+    Raises:
+        ValueError: If ``timeout`` is negative.
+        TransferQueueConnectionError: If Ray is not initialized, the controller
+            does not exist, or its configuration is not ready before ``timeout``.
+    """
+    if timeout < 0:
+        raise ValueError(f"timeout must be non-negative, got {timeout}")
+    if not ray.is_initialized():
+        raise TransferQueueConnectionError("Ray is not initialized. Call ray.init() before tq.connect().")
+    if _TQ_CLIENT is not None:
+        return _TQ_CLIENT
+
+    try:
+        controller = ray.get_actor("TransferQueueController", namespace="transfer_queue")
+    except ValueError as error:
+        raise TransferQueueConnectionError(
+            "TransferQueueController does not exist; tq.connect() never creates it"
+        ) from error
+
+    deadline = time.monotonic() + timeout
+    while True:
+        conf = ray.get(controller.get_config.remote())
+        if conf is not None:
+            global _TQ_CONTROLLER
+            _TQ_CONTROLLER = controller
+            return _maybe_create_tq_client(conf)
+        if time.monotonic() >= deadline:
+            raise TransferQueueConnectionError("Timed out waiting for TransferQueueController configuration")
+        time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+
+
+def disconnect() -> None:
+    """Close only this process's TransferQueue client.
+
+    The controller and shared storage service remain available to other
+    processes. Use :func:`close` only in the process that owns the deployment.
+    """
+    global _TQ_CLIENT
+    if _TQ_CLIENT is not None:
+        _TQ_CLIENT.close()
+        _TQ_CLIENT = None
 
 
 def close():
@@ -518,8 +581,9 @@ def kv_batch_get_by_meta(meta: KVBatchMeta, select_fields: list[str] | str | Non
         TensorDict with the requested data
 
     Raises:
-        ValueError: If keys or partition are not found
-        ValueError: If empty fields exist in any key (sample)
+        TransferQueueObjectNotFoundError: If keys, the partition, or backend
+            objects are not found.
+        TransferQueueObjectNotReadyError: If selected fields are not ready.
         ValueError: If any field in select_fields doesn't exist in KVBatchMeta.fields
 
     Example:
@@ -568,8 +632,9 @@ def kv_batch_get(keys: list[str] | str, partition_id: str, select_fields: list[s
         TensorDict with the requested data
 
     Raises:
-        ValueError: If keys or partition are not found
-        ValueError: If empty fields exist in any key (sample)
+        TransferQueueObjectNotFoundError: If keys, the partition, or backend
+            objects are not found.
+        TransferQueueObjectNotReadyError: If selected fields are not ready.
 
     Example:
         >>> import transfer_queue as tq
@@ -588,7 +653,7 @@ def kv_batch_get(keys: list[str] | str, partition_id: str, select_fields: list[s
     batch_meta = tq_client.kv_retrieve_meta(keys=keys, partition_id=partition_id, create=False)
 
     if batch_meta.size == 0:
-        raise ValueError("keys or partition were not found!")
+        raise TransferQueueObjectNotFoundError(f"keys {keys!r} were not found in partition {partition_id!r}")
 
     fields_to_fetch: list[str] | None
     if select_fields is not None:
@@ -599,7 +664,9 @@ def kv_batch_get(keys: list[str] | str, partition_id: str, select_fields: list[s
         batch_meta = batch_meta.select_fields(fields_to_fetch)
 
     if not batch_meta.is_ready:
-        raise ValueError("Some fields are not ready in all the requested keys!")
+        raise TransferQueueObjectNotReadyError(
+            f"selected fields for keys {keys!r} are not ready in partition {partition_id!r}"
+        )
 
     data = tq_client.get_data(batch_meta)
     return data
@@ -895,8 +962,9 @@ async def async_kv_batch_get_by_meta(meta: KVBatchMeta, select_fields: list[str]
         TensorDict with the requested data
 
     Raises:
-        ValueError: If keys or partition are not found
-        ValueError: If empty fields exist in any key (sample)
+        TransferQueueObjectNotFoundError: If keys, the partition, or backend
+            objects are not found.
+        TransferQueueObjectNotReadyError: If selected fields are not ready.
         ValueError: If any field in select_fields doesn't exist in KVBatchMeta.fields
 
     Example:
@@ -949,8 +1017,9 @@ async def async_kv_batch_get(
         TensorDict with the requested data
 
     Raises:
-        ValueError: If keys or partition are not found
-        ValueError: If empty fields exist in any key (sample)
+        TransferQueueObjectNotFoundError: If keys, the partition, or backend
+            objects are not found.
+        TransferQueueObjectNotReadyError: If selected fields are not ready.
 
     Example:
         >>> import transfer_queue as tq
@@ -969,7 +1038,7 @@ async def async_kv_batch_get(
     batch_meta = await tq_client.async_kv_retrieve_meta(keys=keys, partition_id=partition_id, create=False)
 
     if batch_meta.size == 0:
-        raise ValueError("keys or partition were not found!")
+        raise TransferQueueObjectNotFoundError(f"keys {keys!r} were not found in partition {partition_id!r}")
 
     if select_fields is not None:
         if isinstance(select_fields, str):
@@ -979,7 +1048,9 @@ async def async_kv_batch_get(
         batch_meta = batch_meta.select_fields(fields_to_fetch)
 
     if not batch_meta.is_ready:
-        raise ValueError("Some fields are not ready in all the requested keys!")
+        raise TransferQueueObjectNotReadyError(
+            f"selected fields for keys {keys!r} are not ready in partition {partition_id!r}"
+        )
 
     data = await tq_client.async_get_data(batch_meta)
     return data
